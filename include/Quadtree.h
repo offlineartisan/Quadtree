@@ -48,7 +48,7 @@ public:
     std::vector<std::pair<T, T>> findAllIntersections() const
     {
         auto intersections = std::vector<std::pair<T, T>>();
-        findAllIntersections(mRoot.get(), intersections);
+        findAllIntersections(mRoot.get(), mBox, intersections);
         return intersections;
     }
 
@@ -269,45 +269,56 @@ private:
         }
     }
 
-    void findAllIntersections(Node* node, std::vector<std::pair<T, T>>& intersections) const
+    void findAllIntersections(Node* node, const Box<Float>& box, std::vector<std::pair<T, T>>& intersections) const
     {
         // Find intersections between values stored in this node
         // Make sure to not report the same intersection twice
         for (auto i = std::size_t(0); i < node->values.size(); ++i)
         {
+            const auto boxI = mGetBox(node->values[i]);
             for (auto j = std::size_t(0); j < i; ++j)
             {
-                if (mGetBox(node->values[i]).intersects(mGetBox(node->values[j])))
+                if (boxI.intersects(mGetBox(node->values[j])))
                     intersections.emplace_back(node->values[i], node->values[j]);
             }
         }
         if (!isLeaf(node))
         {
-            // Values in this node can intersect values in descendants
-            for (const auto& child : node->children)
+            // Values in this node can only intersect descendants in overlapping child quadrants
+            for (auto i = std::size_t(0); i < node->children.size(); ++i)
             {
+                const auto childBox = computeBox(box, static_cast<int>(i));
                 for (const auto& value : node->values)
-                    findIntersectionsInDescendants(child.get(), value, intersections);
+                {
+                    const auto valueBox = mGetBox(value);
+                    if (valueBox.intersects(childBox))
+                        findIntersectionsInDescendants(node->children[i].get(), childBox, value, valueBox, intersections);
+                }
             }
             // Find intersections in children
-            for (const auto& child : node->children)
-                findAllIntersections(child.get(), intersections);
+            for (auto i = std::size_t(0); i < node->children.size(); ++i)
+                findAllIntersections(node->children[i].get(), computeBox(box, static_cast<int>(i)), intersections);
         }
     }
 
-    void findIntersectionsInDescendants(Node* node, const T& value, std::vector<std::pair<T, T>>& intersections) const
+    void findIntersectionsInDescendants(Node* node, const Box<Float>& box, const T& value, const Box<Float>& valueBox,
+        std::vector<std::pair<T, T>>& intersections) const
     {
         // Test against the values stored in this node
         for (const auto& other : node->values)
         {
-            if (mGetBox(value).intersects(mGetBox(other)))
+            if (valueBox.intersects(mGetBox(other)))
                 intersections.emplace_back(value, other);
         }
-        // Test against values stored into descendants of this node
+        // Test against values stored into overlapping descendants of this node
         if (!isLeaf(node))
         {
-            for (const auto& child : node->children)
-                findIntersectionsInDescendants(child.get(), value, intersections);
+            for (auto i = std::size_t(0); i < node->children.size(); ++i)
+            {
+                const auto childBox = computeBox(box, static_cast<int>(i));
+                if (valueBox.intersects(childBox))
+                    findIntersectionsInDescendants(node->children[i].get(), childBox, value, valueBox, intersections);
+            }
         }
     }
 };
